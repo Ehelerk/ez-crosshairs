@@ -25,4 +25,4 @@ To undo, restore the backup you made in step 2.
 
 ## Credits
 
-Original crosshairs by Spoofer, with custom variations by Errorist. Extra designs adapted from kam's crosshair pack.
+Originals by Spoofer, with custom variants by Errorist.
