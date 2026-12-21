@@ -8,7 +8,7 @@ Pick a crosshair shape and color for each of the 18 weapons and preview it in ga
 
 ## Features
 
-- 14 crosshair shapes, from simple crosses and dots to brackets and rings
+- 22 crosshair shapes, each in Standard and Micro sizes
 - 5 preset colors, plus a custom color picker with hex input
 - Its own crosshair for every weapon, or **Apply All** to use one for all 18
 - In-game preview at true game scale, with 2× and 4× zoom
@@ -25,4 +25,4 @@ To undo, restore the backup you made in step 2.
 
 ## Credits
 
-Original crosshairs by Spoofer, with custom variations by Errorist.
+Original crosshairs by Spoofer, with custom variations by Errorist. Extra designs adapted from kam's crosshair pack.
