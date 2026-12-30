@@ -11,7 +11,7 @@ const PRESET_STYLES=['cross','dot','diagonal','chevron','vertical','diagonal','c
 let customParams={...CUSTOM_DEFAULT}, editorMode='presets';
 const customDrafts={};
 const $=id=>document.getElementById(id);
-const cloneAssignment=v=>[v[0],v[1],...(v[0]===CUSTOM_INDEX&&validParams(v[2])?[normalizeParams(v[2])]:[])];
+const cloneAssignment=v=>[v[0],v[1],...(v[0]===CUSTOM_INDEX&&validParams(v[2])?[normalizeParams(v[2])]:validPaint(v[0],v[2])?[normalizePaint(v[0],v[2])]:[])];
 function normalizeParams(p){
  p=p||{};const v={...CUSTOM_DEFAULT};for(const key of Object.keys(v))if(p[key]!==undefined)v[key]=p[key];
  if(p.verticalLength===undefined||v.linkedLengths)v.verticalLength=v.length;
@@ -38,9 +38,9 @@ function validParams(p){
  return true;
 }
 function customDescription(p){p=normalizeParams(p);return p.style==='cross'&&!p.top&&p.left&&p.right&&p.bottom?'T cross':STYLE_DEFS.find(([id])=>id===p.style)?.[1]||'Cross';}
-function assignmentLabel(shape,p){return shape===CUSTOM_INDEX?'Custom '+customDescription(p):names[shape];}
-function currentAssignment(){return k===CUSTOM_INDEX?[k,c,normalizeParams(customParams)]:[k,c];}
-function sameAssignment(a,b){if(!a||!b||a[0]!==b[0]||a[1]!==b[1])return false;if(a[0]!==CUSTOM_INDEX)return true;const x=normalizeParams(a[2]),y=normalizeParams(b[2]);return Object.keys(CUSTOM_DEFAULT).every(key=>x[key]===y[key]);}
+function assignmentLabel(shape,p){return shape===CUSTOM_INDEX?'Custom '+customDescription(p):names[shape]+(p?.kind==='paint'?' (painted)':'');}
+function currentAssignment(){return k===CUSTOM_INDEX?[k,c,normalizeParams(customParams)]:presetPaint?[k,c,normalizePaint(k,presetPaint)]:[k,c];}
+function sameAssignment(a,b){if(!a||!b||a[0]!==b[0]||a[1]!==b[1])return false;if(a[0]!==CUSTOM_INDEX)return JSON.stringify(normalizePaint(a[0],a[2]))===JSON.stringify(normalizePaint(b[0],b[2]));const x=normalizeParams(a[2]),y=normalizeParams(b[2]);return Object.keys(CUSTOM_DEFAULT).every(key=>x[key]===y[key]);}
 // Region numbering follows the unrotated geometry, so colors rotate with the shape.
 const QUADRANT_STYLES=new Set(['diagonal','ring','segmented_ring','corners','doublechevron']);
 function colorRegion(style,u,w){
@@ -150,23 +150,24 @@ function encodeShare(assignment){
    data.push(style,p.length,p.thickness,p.gap,p.dotSize,flags,p.outline,p.verticalLength,p.rotation&255,p.rotation>>8,p.angle,p.segmentGap,...colorBytes(p.outlineColor),...colorBytes(p.dotColor||'#000000'));
    if(p.multicolor)for(const region of COLOR_REGIONS)data.push(...colorBytes(p[region+'Color']));
   }
- }
+ }else if(validPaint(shape,params)){version='TFC4-';data.push(...paintBytes(shape,params));}
  return version+btoa(String.fromCharCode(...data)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decodeShare(code){
- const value=code.trim();if(!/^TFC[123]-[A-Za-z0-9_-]{1,700}$/.test(value))throw Error('Enter a valid EZ Crosshairs TFC share code.');
+ const value=code.trim();if(!/^TFC[1234]-[A-Za-z0-9_-]{1,700}$/.test(value))throw Error('Enter a valid EZ Crosshairs TFC share code.');
  let a;try{
   const raw=atob(value.slice(5).replace(/-/g,'+').replace(/_/g,'/'));
   // Accept early EZ builder JSON codes as well as the compact share format.
   if(raw[0]==='['&&value.startsWith('TFC1-'))a=JSON.parse(raw);
   else{
    const b=Array.from(raw,s=>s.charCodeAt(0)),[shape,ci,r,g,blue]=b;
-   const multicolor=value.startsWith('TFC3-'),extended=multicolor||value.startsWith('TFC2-');if(extended?(shape!==CUSTOM_INDEX||b.length!==(multicolor?35:23)):b.length!==(shape===CUSTOM_INDEX?11:5))throw Error();
+   const painted=value.startsWith('TFC4-'),multicolor=value.startsWith('TFC3-'),extended=multicolor||value.startsWith('TFC2-');if(!painted&&(extended?(shape!==CUSTOM_INDEX||b.length!==(multicolor?35:23)):b.length!==(shape===CUSTOM_INDEX?11:5)))throw Error();
    const toHex=bytes=>'#'+bytes.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
    const hex=toHex([r,g,blue]),color=ci===255?hex:Object.keys(palette)[ci];
    if(!color||(ci!==255&&palette[color].toUpperCase()!==hex))throw Error();
    a=[shape,color];
-   if(shape===CUSTOM_INDEX){
+   if(painted)a.push(decodePaint(shape,b));
+   else if(shape===CUSTOM_INDEX){
     const [style,length,thickness,gap,dotSize,flags]=b.slice(5);
     if(extended){
      const [outline,verticalLength,rotLo,rotHi,angle,segmentGap]=b.slice(11,17);if(flags>127||style>=STYLE_DEFS.length||(!(flags&64)&&b.slice(20,23).some(Boolean))||((flags&32)&&verticalLength!==length))throw Error();
@@ -177,12 +178,12 @@ function decodeShare(code){
  }catch{throw Error('Invalid TFC share code.');}
  if(!Array.isArray(a)||!Number.isInteger(a[0])||(a[0]!==CUSTOM_INDEX&&!validPreset(a[0]))||!(Object.hasOwn(palette,a[1])||isHex(a[1])))throw Error('Unsupported crosshair or color.');
  if(a[0]===CUSTOM_INDEX){if(a.length!==3||!validParams(a[2]))throw Error('Invalid custom crosshair settings.');}
- else if(a.length!==2)throw Error('Invalid preset code.');
+ else if(a.length!==2&&(a.length!==3||!validPaint(a[0],a[2])))throw Error('Invalid preset code.');
  return cloneAssignment(a);
 }
 function setShareStatus(message,error=false){$('shareStatus').textContent=message;$('shareStatus').classList.toggle('error',error);}
 function applyAssignment(a){
- [k,c]=a;customParams=k===CUSTOM_INDEX?normalizeParams(a[2]):{...CUSTOM_DEFAULT};editorMode=k===CUSTOM_INDEX?'builder':'presets';render();
+ [k,c]=a;resetPaintState(k!==CUSTOM_INDEX?a[2]:null);customParams=k===CUSTOM_INDEX?normalizeParams(a[2]):{...CUSTOM_DEFAULT};editorMode=k===CUSTOM_INDEX?'builder':'presets';render();
 }
 function setEditorMode(mode){
  editorMode=mode;
@@ -194,14 +195,14 @@ function setEditorMode(mode){
 function openBuilder(){
  if(k!==CUSTOM_INDEX){
   const p=customDrafts[active];customParams=p?normalizeParams(p):{...CUSTOM_DEFAULT,style:PRESET_STYLES[k]||'cross'};
-  k=CUSTOM_INDEX;
+  resetPaintState();k=CUSTOM_INDEX;
  }
  editorMode='builder';render();
 }
 function syncBuilder(){
  if(k===CUSTOM_INDEX)customParams=normalizeParams(customParams);
  setEditorMode(editorMode);$('shareCode').value=encodeShare(currentAssignment());
- $('designName').textContent=assignmentLabel(k,customParams);
+ $('designName').textContent=assignmentLabel(k,activeParams());syncPaint();
  if(editorMode==='community'&&typeof updateSubmitPreview==='function')updateSubmitPreview();
  if(k!==CUSTOM_INDEX)return;
  customDrafts[active]={...customParams};$('builderStyle').value=customParams.style;

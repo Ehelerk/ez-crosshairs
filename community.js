@@ -65,8 +65,8 @@ function communityStatus(id,message,error=false){const el=$(id);el.textContent=m
 
 function updateSubmitPreview(){
  $('submitWeapon').textContent=weapons[active].label;
- $('submitDesign').textContent=assignmentLabel(k,customParams)+' · '+(palette[c]||c).toUpperCase();
- paint($('submitCanvas'),k,c,customParams);
+ $('submitDesign').textContent=assignmentLabel(k,activeParams())+' · '+(palette[c]||c).toUpperCase();
+ paint($('submitCanvas'),k,c,activeParams());
 }
 function openCommunity(){
  setEditorMode('community');updateSubmitPreview();loadGallery();
