@@ -81,3 +81,33 @@
 
 #randomizePreset,#paintToggleBuilder{color:#92f6fa;background:#1b343b;border-color:#365e65}#randomizePreset:hover,#paintToggleBuilder:hover{background:#24484c;border-color:#63e7ed}
 #paintMountBuilder:not(:empty):has(.paint-panel:not([hidden])){margin-bottom:16px}
+
+/* Design previews and saved designs are separate from weapon assignments. */
+.target-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.target-head #current{margin:2px 0 0;font-size:17px;line-height:1.15}
+.target-head small{font-size:10px}.target-head button{font-size:11px;padding:6px 8px;white-space:nowrap}
+.assignment-actions{display:grid;gap:7px;margin:0 0 10px}
+.assignment-actions button{font-size:12px;padding:8px 9px;min-width:0}
+.assignment-buttons{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#applySelected{background:#47e2eb;color:#0c151b;border-color:#47e2eb;font-weight:700}
+#applySelected:disabled,#applyAll:disabled,#saveDesign:disabled{opacity:.55;cursor:default}
+#saveDesign{color:#a5f6fa;background:#1b343b;border-color:#365e65}
+#assignmentStatus{margin:0;font-size:11px;color:#9db9c3;min-height:16px}
+#save{margin-top:9px}#saveSelected{margin-top:6px}
+.modebar{flex-wrap:wrap}
+#libraryPanel{background:#151920;border:1px solid #303742;border-radius:10px;padding:16px}
+.library-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.library-head h2{font-size:17px;margin:0}.library-head p{margin:5px 0 0;color:#aebac9;font-size:12px}
+#libraryStatus{font-size:12px;color:#9bd9ba;margin:8px 0;min-height:0}
+#libraryStatus:empty{display:none}
+#libraryGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px;margin-top:13px}
+.library-card{display:grid;gap:5px;min-width:0;background:#11151c;border:1px solid #303742;padding:5px;border-radius:8px}
+.library-choice{display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px;min-width:0;background:#171e26}
+.library-choice[aria-pressed=true]{border-color:#6ceff6;background:#20363e}
+.library-choice canvas{width:68px;height:68px;object-fit:contain}
+.library-choice strong{font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.library-choice small{font:11px Consolas;color:#aab8c7}
+.library-remove{font-size:11px;padding:5px;background:none;color:#aeb6c2;border-color:transparent}
+.library-remove:hover{color:#ffb4ab;border-color:#7a4448}
+.library-empty{grid-column:1/-1;padding:17px 10px;text-align:center;color:#b6bfcd}
+@media(max-width:580px){#libraryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.modebar button{padding:7px 10px;font-size:13px}}

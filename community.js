@@ -105,7 +105,7 @@ function createGalleryCard(entry,assignment){
  const nameLine=makeElement('div','gallery-name-line');nameLine.append(nickname,label);
  info.append(nameLine,desc,makeElement('div','gallery-shape',assignmentLabel(shape,p)+' · '+(palette[color]||color).toUpperCase()));
  const actions=makeElement('div','gallery-actions'),use=makeElement('button','','Use design'),copy=makeElement('button','','Copy code'),download=makeElement('button','','Download'),vote=makeElement('button','gallery-vote');
- use.onclick=()=>{selectWeapon(entry.weapon);applyAssignment(assignment);window.scrollTo({top:0,behavior:'smooth'});};
+ use.onclick=()=>{applyAssignment(assignment);window.scrollTo({top:0,behavior:'smooth'});};
  copy.onclick=async()=>{
   try{await navigator.clipboard.writeText(entry.share_code);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy code',1800);}
   catch{const input=makeElement('input','gallery-copy-fallback');input.value=entry.share_code;input.setAttribute('aria-label','Share code');card.append(input);input.select();copy.textContent='Ctrl+C';input.onblur=()=>{input.remove();copy.textContent='Copy code'};}

@@ -9,7 +9,10 @@ const RESIZE_STYLES=new Set(['cross','diamond','square','brackets','corners']);
 const ARM_STYLES=new Set(['cross','diagonal','horizontal','vertical']);
 const PRESET_STYLES=['cross','dot','diagonal','chevron','vertical','diagonal','cross','horizontal','brackets','segmented_ring','hexagon','satellites','ring','trident'];
 let customParams={...CUSTOM_DEFAULT}, editorMode='presets';
-const customDrafts={};
+let customDraft=null,myDesigns=[];
+const DESIGN_LIBRARY_KEY='ez.crosshairs.my-designs.1',DESIGN_PREVIEW_KEY='ez.crosshairs.preview.1',CUSTOM_DRAFT_KEY='ez.crosshairs.custom-draft.1';
+const readStorage=key=>{try{return localStorage.getItem(key)}catch{return null}};
+function writeStorage(key,value){try{localStorage.setItem(key,value);return true}catch{return false}}
 const $=id=>document.getElementById(id);
 const cloneAssignment=v=>[v[0],v[1],...(v[0]===CUSTOM_INDEX&&validParams(v[2])?[normalizeParams(v[2])]:validPaint(v[0],v[2])?[normalizePaint(v[0],v[2])]:[])];
 function normalizeGeometry(p){
@@ -196,20 +199,87 @@ function decodeShare(code){
  return cloneAssignment(a);
 }
 function setShareStatus(message,error=false){$('shareStatus').textContent=message;$('shareStatus').classList.toggle('error',error);}
-function applyAssignment(a){
- [k,c]=a;resetPaintState(a[2]);customParams=k===CUSTOM_INDEX?normalizeParams(a[2]):{...CUSTOM_DEFAULT};editorMode=k===CUSTOM_INDEX?'builder':'presets';render();
+// A share code or library card loads a design preview, never changes a weapon assignment.
+function applyAssignment(a,mode=null){
+ [k,c]=a;resetPaintState(a[2]);customParams=k===CUSTOM_INDEX?normalizeParams(a[2]):{...CUSTOM_DEFAULT};editorMode=mode||(k===CUSTOM_INDEX?'builder':'presets');render();
+}
+function saveLibrary(){
+ return writeStorage(DESIGN_LIBRARY_KEY,JSON.stringify(myDesigns));
+}
+function libraryLabel(a){return assignmentLabel(a[0],a[2]);}
+function rememberAssignedDesign(a){
+ if(a[0]!==CUSTOM_INDEX&&a[2]?.kind!=='paint')return;
+ const code=encodeShare(a);
+ if(!myDesigns.some(d=>d.code===code)){myDesigns.unshift({code});saveLibrary();}
+}
+function saveCurrentDesign(){
+ const a=currentAssignment(),code=encodeShare(a);
+ if(myDesigns.some(d=>d.code===code))return;
+ myDesigns.unshift({code});
+ const saved=saveLibrary();render();
+ $('libraryStatus').textContent=saved?'Design saved.':'Saved for this session only (browser storage unavailable).';
+ $('assignmentStatus').textContent=saved?'Saved to My Crosshairs.':'Saved for this session only.';
+}
+function renderLibrary(code=encodeShare(currentAssignment())){
+ const grid=$('libraryGrid');grid.replaceChildren();
+ if(!myDesigns.length){
+  const p=document.createElement('p');p.className='library-empty';p.textContent='Create a design or load a share code, then choose Save to My Crosshairs.';grid.append(p);return;
+ }
+ for(const design of myDesigns){
+  let a;try{a=decodeShare(design.code)}catch{continue}
+  const card=document.createElement('article');card.className='library-card';
+  const choice=document.createElement('button');choice.className='library-choice';choice.setAttribute('aria-pressed',String(design.code===code));choice.setAttribute('aria-label','Select '+libraryLabel(a)+' '+(palette[a[1]]||a[1]).toUpperCase());
+  const canvas=document.createElement('canvas'),name=document.createElement('strong'),color=document.createElement('small');
+  paint(canvas,...a);name.textContent=libraryLabel(a);color.textContent=(palette[a[1]]||a[1]).toUpperCase();choice.append(canvas,name,color);
+  choice.onclick=()=>{applyAssignment(a,'library');$('libraryStatus').textContent='Design selected. Apply it to any weapon.';};
+  const remove=document.createElement('button');remove.className='library-remove';remove.textContent='Remove';remove.setAttribute('aria-label','Remove '+libraryLabel(a)+' '+color.textContent+' from My Crosshairs');
+  remove.onclick=()=>{myDesigns=myDesigns.filter(d=>d.code!==design.code);const saved=saveLibrary();render();$('libraryStatus').textContent=saved?'Removed from My Crosshairs. Weapon assignments are unchanged.':'Removed for this session only.';};
+  card.append(choice,remove);grid.append(card);
+ }
+}
+function syncDesignWorkspace(a){
+ const code=encodeShare(a),saved=myDesigns.some(d=>d.code===code);
+ $('saveDesign').disabled=saved;$('saveDesign').textContent=saved?'Saved to My Crosshairs':'Save to My Crosshairs';
+ writeStorage(DESIGN_PREVIEW_KEY,JSON.stringify({code,active,mode:editorMode==='community'?(k===CUSTOM_INDEX?'builder':'presets'):editorMode}));
+ if(k===CUSTOM_INDEX){customDraft=cloneAssignment(a);writeStorage(CUSTOM_DRAFT_KEY,encodeShare(customDraft));}
+ if(editorMode==='library')renderLibrary(code);
+}
+function initDesignWorkspace(){
+ const stored=readStorage(DESIGN_LIBRARY_KEY);
+ try{
+  const data=JSON.parse(stored||'[]'),unique=new Set();
+  if(Array.isArray(data))for(const d of data){try{const code=encodeShare(decodeShare(d.code));if(!unique.has(code)){unique.add(code);myDesigns.push({code});}}catch{}}
+ }catch{}
+ // One-time recovery of pre-library custom and painted weapon assignments.
+ if(stored===null){
+  for(const a of Object.values(loadout))if(a[0]===CUSTOM_INDEX||a[2]?.kind==='paint'){
+   const code=encodeShare(a);if(!myDesigns.some(d=>d.code===code))myDesigns.push({code});
+  }
+  saveLibrary();
+ }
+ try{const code=readStorage(CUSTOM_DRAFT_KEY);if(code){const a=decodeShare(code);if(a[0]===CUSTOM_INDEX)customDraft=a;}}catch{}
+ $('saveDesign').onclick=saveCurrentDesign;$('applySelected').onclick=assignSelected;$('viewAssigned').onclick=viewAssigned;
+ $('libraryTab').onclick=()=>{editorMode='library';render();};
+ $('libraryEdit').onclick=()=>{if(k===CUSTOM_INDEX)openBuilder();else{editorMode='presets';render();}};
+ try{const saved=JSON.parse(readStorage(DESIGN_PREVIEW_KEY)||'null');if(saved&&typeof saved.code==='string'){
+   const a=decodeShare(saved.code);if(Object.hasOwn(weapons,saved.active))active=saved.active;
+   const mode=saved.mode==='library'?'library':a[0]===CUSTOM_INDEX?'builder':'presets';applyAssignment(a,mode);return;
+ }}catch{}
+ viewAssigned();
 }
 function setEditorMode(mode){
  editorMode=mode;
  $('presetsTab').setAttribute('aria-selected',String(mode==='presets'));
  $('builderTab').setAttribute('aria-selected',String(mode==='builder'));
  $('presetPanel').hidden=mode!=='presets';$('builderPanel').hidden=mode!=='builder';
+ $('libraryTab').setAttribute('aria-selected',String(mode==='library'));$('libraryPanel').hidden=mode!=='library';
  if($('communityTab')){$('communityTab').setAttribute('aria-selected',String(mode==='community'));$('communityPanel').hidden=mode!=='community';$('sharePanel').hidden=mode==='community';}
 }
 function openBuilder(){
  if(k!==CUSTOM_INDEX){
-  const p=customDrafts[active];customParams=p?normalizeParams(p):{...CUSTOM_DEFAULT,style:PRESET_STYLES[k]||'cross'};
-  k=CUSTOM_INDEX;resetPaintState(customParams);
+  if(customDraft){[k,c]=customDraft;customParams=normalizeParams(customDraft[2]);}
+  else{customParams={...CUSTOM_DEFAULT,style:PRESET_STYLES[k]||'cross'};k=CUSTOM_INDEX;}
+  resetPaintState(customParams);
  }
  editorMode='builder';render();
 }
@@ -219,7 +289,7 @@ function syncBuilder(){
  $('designName').textContent=assignmentLabel(k,activeParams());syncPaint();
  if(editorMode==='community'&&typeof updateSubmitPreview==='function')updateSubmitPreview();
  if(k!==CUSTOM_INDEX)return;
- customDrafts[active]={...customParams};$('builderStyle').value=customParams.style;
+ $('builderStyle').value=customParams.style;
  for(const key of Object.keys(CUSTOM_LIMITS)){
   const v=customParams[key];$('range-'+key).value=v;$('number-'+key).value=v;
  }
@@ -268,7 +338,7 @@ function randomizeBuilder(){
   COLOR_REGIONS.forEach((region,i)=>p[region+'Color']=colors[i]);
  }
  c=Object.keys(palette).find(name=>palette[name].toUpperCase()===primary)||primary;
- customParams=normalizeParams(p);resetPaintState();render();
+ k=CUSTOM_INDEX;editorMode='builder';customParams=normalizeParams(p);resetPaintState();render();
 }
 // The original dot-bearing sprites were authored on an odd-width center inside an even raster.
 // Keep their hand-picked presets and TFC1 codes intact, but skip them when randomizing.
@@ -291,7 +361,7 @@ function initBuilder(){
  $('dotColor').oninput=e=>{customParams={...customParams,dotColor:e.target.value.toUpperCase()};render();};
  $('randomizeBuilder').onclick=randomizeBuilder;$('randomizePreset').onclick=randomizePreset;
  $('resetBuilder').onclick=()=>{customParams={...CUSTOM_DEFAULT};resetPaintState();render();};
- $('applyCode').onclick=()=>{try{applyAssignment(decodeShare($('shareCode').value));setShareStatus('Applied to '+weapons[active].label+'.');}catch(e){setShareStatus(e.message,true);}};
+ $('applyCode').onclick=()=>{try{applyAssignment(decodeShare($('shareCode').value));setShareStatus('Design loaded. Save it or apply it to a weapon.');}catch(e){setShareStatus(e.message,true);}};
  $('shareCode').onkeydown=e=>{if(e.key==='Enter')$('applyCode').click();};
  $('copyCode').onclick=async()=>{
   const code=encodeShare(currentAssignment());$('shareCode').value=code;
@@ -305,5 +375,5 @@ function initBuilder(){
  $('freeAim').onclick=()=>{mode=mode==='center'?'follow':'center';position();$('stage').classList.toggle('free',mode!=='center');$('freeAim').textContent=mode==='center'?'Free aim':'Center aim';$('freeAim').setAttribute('aria-pressed',String(mode!=='center'));$('aimHint').textContent=mode==='center'?'':'Move pointer · click to lock';};
  $('stage').onpointermove=e=>{if(mode==='follow')follow(e);};
  $('stage').onclick=e=>{if(mode==='center')return;if(mode==='follow'){follow(e);mode='locked';$('aimHint').textContent='Locked · click to move';}else{mode='follow';follow(e);$('aimHint').textContent='Move pointer · click to lock';}};
- $('saveSelected').onclick=()=>downloadPack([active]);
+ $('saveSelected').onclick=()=>downloadPack([active],{[active]:currentAssignment()});
 }
