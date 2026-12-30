@@ -56,3 +56,11 @@
 /* Historical preset groups */
 #designs .divider{grid-column:1/-1;margin:12px 0 4px;display:flex;align-items:center;gap:12px;color:var(--a);font-weight:700;text-align:left}
 #designs .divider:after{content:"";height:1px;background:#303742;flex:1}
+
+/* Multicolor controls and local random generation. */
+.builder-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+#randomizeBuilder{color:#92f6fa;background:#1b343b;border-color:#365e65}
+#randomizeBuilder:hover{background:#24484c;border-color:#63e7ed}
+.multicolor-fields{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px 22px}
+.multicolor-note{grid-column:1/-1;font-size:12px;color:#9da8b6;line-height:1.5;margin:0}
+@media(max-width:580px){.multicolor-fields{grid-template-columns:1fr}.builder-head{flex-wrap:wrap}.builder-actions{justify-content:flex-start}}

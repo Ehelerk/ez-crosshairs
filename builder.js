@@ -1,8 +1,9 @@
 // Original static, pixel-based TFC crosshair designer. Presets still use their original sprites.
 const CUSTOM_INDEX=14;
 const STYLE_DEFS=[['cross','Cross'],['diagonal','Diagonal X'],['ring','Ring'],['dot','Dot'],['chevron','Chevron'],['doublechevron','Double chevron'],['diamond','Diamond'],['square','Square'],['brackets','Brackets'],['corners','Corner brackets'],['hexagon','Hexagon'],['horizontal','Horizontal'],['vertical','Vertical'],['trident','Trident'],['satellites','Satellites'],['segmented_ring','Segmented ring']];
-const CUSTOM_DEFAULT=Object.freeze({style:'cross',length:4,thickness:2,gap:2,dot:false,dotSize:2,top:true,outline:1,verticalLength:4,linkedLengths:true,left:true,right:true,bottom:true,rotation:0,angle:90,segmentGap:28,outlineColor:'#000000',dotColor:null});
+const CUSTOM_DEFAULT=Object.freeze({style:'cross',length:4,thickness:2,gap:2,dot:false,dotSize:2,top:true,outline:1,verticalLength:4,linkedLengths:true,left:true,right:true,bottom:true,rotation:0,angle:90,segmentGap:28,outlineColor:'#000000',dotColor:null,multicolor:false,topColor:null,rightColor:null,bottomColor:null,leftColor:null});
 const CUSTOM_LIMITS={length:[1,12],thickness:[1,6],gap:[0,8],dotSize:[1,6],outline:[0,2],verticalLength:[1,12],rotation:[0,359],angle:[30,150],segmentGap:[0,35]};
+const COLOR_REGIONS=['top','right','bottom','left'];
 const LEGACY_KEYS=['length','thickness','gap','dotSize','outline'];
 const RESIZE_STYLES=new Set(['cross','diamond','square','brackets','corners']);
 const ARM_STYLES=new Set(['cross','diagonal','horizontal','vertical']);
@@ -17,6 +18,8 @@ function normalizeParams(p){
  // Earlier diagonal presets never used the top-arm flag; preserve their appearance.
  if(p.right===undefined&&v.style==='diagonal')v.top=true;
  v.outlineColor=v.outlineColor.toUpperCase();v.dotColor=v.dotColor===null?null:v.dotColor.toUpperCase();
+ if(v.multicolor){for(const key of COLOR_REGIONS)v[key+'Color']=(v[key+'Color']||'#00FFFF').toUpperCase();}
+ else for(const key of COLOR_REGIONS)v[key+'Color']=null;
  if((v.style==='cross'||v.style==='diagonal')&&!v.top&&!v.right&&!v.bottom&&!v.left)v.dot=true;
  if(v.style==='horizontal'&&!v.left&&!v.right)v.dot=true;
  if(v.style==='vertical'&&!v.top&&!v.bottom)v.dot=true;
@@ -30,12 +33,22 @@ function validParams(p){
  for(const key of ['linkedLengths','left','right','bottom'])if(p[key]!==undefined&&typeof p[key]!=='boolean')return false;
  if(p.outlineColor!==undefined&&(typeof p.outlineColor!=='string'||!/^#[0-9a-f]{6}$/i.test(p.outlineColor)))return false;
  if(p.dotColor!==undefined&&p.dotColor!==null&&(typeof p.dotColor!=='string'||!/^#[0-9a-f]{6}$/i.test(p.dotColor)))return false;
+ if(p.multicolor!==undefined&&typeof p.multicolor!=='boolean')return false;
+ for(const key of COLOR_REGIONS){const value=p[key+'Color'];if(p.multicolor&&(typeof value!=='string'||!/^#[0-9a-f]{6}$/i.test(value)))return false;if(!p.multicolor&&value!==undefined&&value!==null)return false;}
  return true;
 }
 function customDescription(p){p=normalizeParams(p);return p.style==='cross'&&!p.top&&p.left&&p.right&&p.bottom?'T cross':STYLE_DEFS.find(([id])=>id===p.style)?.[1]||'Cross';}
 function assignmentLabel(shape,p){return shape===CUSTOM_INDEX?'Custom '+customDescription(p):names[shape];}
 function currentAssignment(){return k===CUSTOM_INDEX?[k,c,normalizeParams(customParams)]:[k,c];}
 function sameAssignment(a,b){if(!a||!b||a[0]!==b[0]||a[1]!==b[1])return false;if(a[0]!==CUSTOM_INDEX)return true;const x=normalizeParams(a[2]),y=normalizeParams(b[2]);return Object.keys(CUSTOM_DEFAULT).every(key=>x[key]===y[key]);}
+// Region numbering follows the unrotated geometry, so colors rotate with the shape.
+const QUADRANT_STYLES=new Set(['diagonal','ring','segmented_ring','corners','doublechevron']);
+function colorRegion(style,u,w){
+ if(QUADRANT_STYLES.has(style))return w<0?(u<0?0:1):(u<0?3:2);
+ if(style==='chevron'||style==='horizontal')return u<0?3:1;
+ if(style==='vertical')return w<0?0:2;
+ return Math.abs(u)>Math.abs(w)?(u<0?3:1):(w<0?0:2);
+}
 const pixelCache=new Map();
 function customPixels(params){
  const p=normalizeParams(params),key=JSON.stringify(p);
@@ -82,7 +95,7 @@ function customPixels(params){
    on=(inBand(sy,t)&&(inBand(sx-l,t)||inBand(sx+l,t)))||(inBand(sx,t)&&(inBand(sy-l,t)||inBand(sy+l,t)));
   }else if(segments.length)on=segments.some(s=>nearSegment(u,w,s));
   const dot=(p.dot||p.style==='dot')&&inBand(x,p.dotSize)&&inBand(y,p.dotSize);
-  if(dot||on)ink[(y+mid)*n+x+mid]=dot&&p.dotColor!==null?2:1;
+  if(dot||on)ink[(y+mid)*n+x+mid]=dot?(p.dotColor!==null?2:1):(p.multicolor?3+colorRegion(p.style,u,w):1);
  }
  // Prevent invisible output at extreme combinations of thin/segmented styles.
  if(!ink.some(Boolean))ink[mid*n+mid]=p.dotColor!==null?2:1;
@@ -103,7 +116,7 @@ function customPixels(params){
  const result={size,pixels};pixelCache.set(key,result);if(pixelCache.size>100)pixelCache.delete(pixelCache.keys().next().value);return result;
 }
 const colorBytes=hex=>hex.slice(1).match(/../g).map(v=>parseInt(v,16));
-function customPalette(color,p){const main=palette[color]||color;return [colorBytes(p.outlineColor),colorBytes(main),colorBytes(p.dotColor||main)];}
+function customPalette(color,p){const main=palette[color]||color;return [colorBytes(p.outlineColor),colorBytes(main),colorBytes(p.dotColor||main),...(p.multicolor?COLOR_REGIONS.map(a=>colorBytes(p[a+'Color'])):[])];}
 function paintCustom(el,color,p){
  p=normalizeParams(p);const {size,pixels}=customPixels(p);el.width=el.height=size;
  const ctx=el.getContext('2d'),image=ctx.createImageData(size,size),colors=customPalette(color,p);
@@ -117,15 +130,15 @@ function encodeCustomSprite(color,p){
  // Match the existing GoldSrc SPR v2, VP parallel, alphatest, 256-color single-frame format.
  bytes.set([73,68,83,80],0);view.setInt32(4,2,true);view.setInt32(8,2,true);view.setInt32(12,3,true);
  view.setFloat32(16,size/Math.sqrt(2),true);view.setInt32(20,size,true);view.setInt32(24,size,true);view.setInt32(28,1,true);view.setFloat32(32,0,true);view.setInt32(36,1,true);view.setUint16(40,256,true);
- const [outlineRgb,mainRgb,dotRgb]=customPalette(color,p);
+ const [outlineRgb,mainRgb,dotRgb,...regionRgb]=customPalette(color,p);
  // GoldSrc palette starts after the 42-byte header. Index 0 is the main color,
  // index 1 the outline, index 2 the optional independent dot; 255 is transparent.
- bytes.set([...mainRgb,...outlineRgb,...dotRgb],42);
+ bytes.set([...mainRgb,...outlineRgb,...dotRgb,...regionRgb.flat()],42);
  bytes.set([77,77,77],807);view.setInt32(810,0,true);view.setInt32(814,-size/2,true);view.setInt32(818,size/2,true);view.setInt32(822,size,true);view.setInt32(826,size,true);
  bytes.set(pixels.map(index=>index===0?1:index===1?0:index),830);
  return {bytes,size};
 }
-function legacyCompatible(p){return STYLE_DEFS.slice(0,4).some(([id])=>id===p.style)&&p.linkedLengths&&p.left&&p.right&&p.bottom&&(p.style!=='diagonal'||p.top)&&p.rotation===0&&p.outlineColor==='#000000'&&p.dotColor===null&&p.angle===CUSTOM_DEFAULT.angle&&p.segmentGap===CUSTOM_DEFAULT.segmentGap;}
+function legacyCompatible(p){return !p.multicolor&&STYLE_DEFS.slice(0,4).some(([id])=>id===p.style)&&p.linkedLengths&&p.left&&p.right&&p.bottom&&(p.style!=='diagonal'||p.top)&&p.rotation===0&&p.outlineColor==='#000000'&&p.dotColor===null&&p.angle===CUSTOM_DEFAULT.angle&&p.segmentGap===CUSTOM_DEFAULT.segmentGap;}
 function encodeShare(assignment){
  const [shape,color,params]=assignment,presetColor=Object.keys(palette).indexOf(color),rgb=colorBytes(palette[color]||color);
  const data=[shape,presetColor<0?255:presetColor,...rgb];let version='TFC1-';
@@ -133,21 +146,22 @@ function encodeShare(assignment){
   const p=normalizeParams(params),style=STYLE_DEFS.findIndex(([id])=>id===p.style);
   if(legacyCompatible(p))data.push(style,p.length,p.thickness,p.gap,p.dotSize,(p.dot?1:0)|(p.top?2:0)|(p.outline<<2));
   else{
-   version='TFC2-';const flags=(p.dot?1:0)|(p.top?2:0)|(p.right?4:0)|(p.bottom?8:0)|(p.left?16:0)|(p.linkedLengths?32:0)|(p.dotColor!==null?64:0);
+   version=p.multicolor?'TFC3-':'TFC2-';const flags=(p.dot?1:0)|(p.top?2:0)|(p.right?4:0)|(p.bottom?8:0)|(p.left?16:0)|(p.linkedLengths?32:0)|(p.dotColor!==null?64:0);
    data.push(style,p.length,p.thickness,p.gap,p.dotSize,flags,p.outline,p.verticalLength,p.rotation&255,p.rotation>>8,p.angle,p.segmentGap,...colorBytes(p.outlineColor),...colorBytes(p.dotColor||'#000000'));
+   if(p.multicolor)for(const region of COLOR_REGIONS)data.push(...colorBytes(p[region+'Color']));
   }
  }
  return version+btoa(String.fromCharCode(...data)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decodeShare(code){
- const value=code.trim();if(!/^TFC[12]-[A-Za-z0-9_-]{1,700}$/.test(value))throw Error('Enter a valid EZ Crosshairs TFC share code.');
+ const value=code.trim();if(!/^TFC[123]-[A-Za-z0-9_-]{1,700}$/.test(value))throw Error('Enter a valid EZ Crosshairs TFC share code.');
  let a;try{
   const raw=atob(value.slice(5).replace(/-/g,'+').replace(/_/g,'/'));
   // Accept early EZ builder JSON codes as well as the compact share format.
   if(raw[0]==='['&&value.startsWith('TFC1-'))a=JSON.parse(raw);
   else{
    const b=Array.from(raw,s=>s.charCodeAt(0)),[shape,ci,r,g,blue]=b;
-   const extended=value.startsWith('TFC2-');if(extended?(shape!==CUSTOM_INDEX||b.length!==23):b.length!==(shape===CUSTOM_INDEX?11:5))throw Error();
+   const multicolor=value.startsWith('TFC3-'),extended=multicolor||value.startsWith('TFC2-');if(extended?(shape!==CUSTOM_INDEX||b.length!==(multicolor?35:23)):b.length!==(shape===CUSTOM_INDEX?11:5))throw Error();
    const toHex=bytes=>'#'+bytes.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
    const hex=toHex([r,g,blue]),color=ci===255?hex:Object.keys(palette)[ci];
    if(!color||(ci!==255&&palette[color].toUpperCase()!==hex))throw Error();
@@ -156,7 +170,7 @@ function decodeShare(code){
     const [style,length,thickness,gap,dotSize,flags]=b.slice(5);
     if(extended){
      const [outline,verticalLength,rotLo,rotHi,angle,segmentGap]=b.slice(11,17);if(flags>127||style>=STYLE_DEFS.length||(!(flags&64)&&b.slice(20,23).some(Boolean))||((flags&32)&&verticalLength!==length))throw Error();
-     a.push({style:STYLE_DEFS[style][0],length,thickness,gap,dotSize,dot:!!(flags&1),top:!!(flags&2),right:!!(flags&4),bottom:!!(flags&8),left:!!(flags&16),linkedLengths:!!(flags&32),outline,verticalLength,rotation:rotLo+256*rotHi,angle,segmentGap,outlineColor:toHex(b.slice(17,20)),dotColor:flags&64?toHex(b.slice(20,23)):null});
+     a.push({style:STYLE_DEFS[style][0],length,thickness,gap,dotSize,dot:!!(flags&1),top:!!(flags&2),right:!!(flags&4),bottom:!!(flags&8),left:!!(flags&16),linkedLengths:!!(flags&32),outline,verticalLength,rotation:rotLo+256*rotHi,angle,segmentGap,outlineColor:toHex(b.slice(17,20)),dotColor:flags&64?toHex(b.slice(20,23)):null,...(multicolor?{multicolor:true,...Object.fromEntries(COLOR_REGIONS.map((region,i)=>[region+'Color',toHex(b.slice(23+i*3,26+i*3))]))}:{})});
     }else{if(flags>11||style>3)throw Error();a.push({style:STYLE_DEFS[style][0],length,thickness,gap,dotSize,dot:!!(flags&1),top:!!(flags&2),outline:flags>>2});}
    }
   }
@@ -205,6 +219,15 @@ function syncBuilder(){
   $('armControl-'+a).hidden=(!arms)||(style==='horizontal'&&['top','bottom'].includes(a))||(style==='vertical'&&['left','right'].includes(a));
  }
  $('check-dotMatch').checked=customParams.dotColor===null;$('dotColor').value=customParams.dotColor||(palette[c]||c);$('dotColor').disabled=!hasDot||customParams.dotColor===null;
+ $('check-multicolor').checked=customParams.multicolor;
+ $('check-multicolor').disabled=dotOnly&&!customParams.multicolor;
+ $('multicolorFields').hidden=!customParams.multicolor||dotOnly;
+ const regionLabels=QUADRANT_STYLES.has(style)?['Upper-left','Upper-right','Lower-right','Lower-left']:['Top','Right','Bottom','Left'];
+ for(const [i,region] of COLOR_REGIONS.entries()){
+  $(region+'Color').value=customParams[region+'Color']||(palette[c]||c);
+  $('colorLabel-'+region).textContent=regionLabels[i];
+  $('colorControl-'+region).hidden=((style==='horizontal'||style==='chevron')&&['top','bottom'].includes(region))||(style==='vertical'&&['left','right'].includes(region))||(arms&&!customParams[region]);
+ }
  $('dotColorControl').hidden=!hasDot;$('outlineColor').value=customParams.outlineColor;$('outlineColor').disabled=customParams.outline===0;
  for(const key of Object.keys(CUSTOM_LIMITS)){
   const hidden=(dotOnly&&['length','thickness','gap','rotation'].includes(key))||
@@ -216,6 +239,28 @@ function syncBuilder(){
  $('lengthLabel').textContent=ring||style==='hexagon'?'Radius':style==='satellites'?'Distance from center':resizable&&!customParams.linkedLengths?'Horizontal length':isChevron?'Arm length':style==='diamond'||style==='square'?'Half size':'Length';
  $('gapLabel').textContent=isChevron?(style==='doublechevron'?'Chevron separation':'Center offset'):style==='trident'?'Prong spacing':'Center gap';
  $('thicknessLabel').textContent=style==='satellites'?'Satellite dot size':'Thickness';
+}
+const RANDOM_PALETTES=[
+ ['#00FFFF','#FF00FF'],['#00FF00','#FFFFFF'],['#FFFF00','#00FFFF'],['#FF9933','#FFFFFF'],
+ ['#FF5B8D','#62EFFF'],['#8BFF6A','#FFDF59'],['#C9A5FF','#64FFB2'],['#FFFFFF','#00CFFF']
+];
+const randomChoice=values=>values[Math.floor(Math.random()*values.length)];
+const randomInt=(min,max)=>min+Math.floor(Math.random()*(max-min+1));
+function randomizeBuilder(){
+ const multi=customParams.multicolor;
+ // Compact gameplay-friendly designs, not unrestricted extremes.
+ const style=randomChoice(STYLE_DEFS.map(([id])=>id).filter(id=>!multi||id!=='dot'));
+ const [primary,secondary]=randomChoice(RANDOM_PALETTES);
+ const p={...CUSTOM_DEFAULT,style,length:randomInt(3,7),thickness:randomInt(1,2),gap:randomInt(1,4),dot:Math.random()<.5,dotSize:randomInt(1,2),outline:Math.random()<.85?1:0,multicolor:multi};
+ if(style==='cross'&&Math.random()<.2)p.top=false;
+ if(style==='chevron'||style==='doublechevron')p.angle=randomChoice([60,75,90,105,120]);
+ if(style==='segmented_ring')p.segmentGap=randomChoice([12,18,24,30]);
+ if(multi){
+  const colors=randomChoice([[primary,secondary,primary,secondary],[primary,primary,secondary,secondary],[secondary,primary,primary,secondary]]);
+  COLOR_REGIONS.forEach((region,i)=>p[region+'Color']=colors[i]);
+ }
+ c=Object.keys(palette).find(name=>palette[name].toUpperCase()===primary)||primary;
+ customParams=normalizeParams(p);render();
 }
 function initBuilder(){
  $('presetsTab').onclick=()=>setEditorMode('presets');$('builderTab').onclick=openBuilder;
@@ -229,6 +274,13 @@ function initBuilder(){
  $('check-dotMatch').onchange=e=>{customParams={...customParams,dotColor:e.target.checked?null:(palette[c]||c).toUpperCase()};render();};
  $('outlineColor').oninput=e=>{customParams={...customParams,outlineColor:e.target.value.toUpperCase()};render();};
  $('dotColor').oninput=e=>{customParams={...customParams,dotColor:e.target.value.toUpperCase()};render();};
+ $('check-multicolor').onchange=e=>{
+  const main=(palette[c]||c).toUpperCase(),alt=main==='#FF00FF'?'#00FFFF':'#FF00FF';
+  customParams={...customParams,multicolor:e.target.checked,topColor:main,rightColor:alt,bottomColor:main,leftColor:alt};
+  render();
+ };
+ for(const region of COLOR_REGIONS)$(region+'Color').oninput=e=>{customParams={...customParams,[region+'Color']:e.target.value.toUpperCase()};render();};
+ $('randomizeBuilder').onclick=randomizeBuilder;
  $('resetBuilder').onclick=()=>{customParams={...CUSTOM_DEFAULT};render();};
  $('applyCode').onclick=()=>{try{applyAssignment(decodeShare($('shareCode').value));setShareStatus('Applied to '+weapons[active].label+'.');}catch(e){setShareStatus(e.message,true);}};
  $('shareCode').onkeydown=e=>{if(e.key==='Enter')$('applyCode').click();};
