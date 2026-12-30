@@ -12,7 +12,7 @@ let customParams={...CUSTOM_DEFAULT}, editorMode='presets';
 const customDrafts={};
 const $=id=>document.getElementById(id);
 const cloneAssignment=v=>[v[0],v[1],...(v[0]===CUSTOM_INDEX&&validParams(v[2])?[normalizeParams(v[2])]:validPaint(v[0],v[2])?[normalizePaint(v[0],v[2])]:[])];
-function normalizeParams(p){
+function normalizeGeometry(p){
  p=p||{};const v={...CUSTOM_DEFAULT};for(const key of Object.keys(v))if(p[key]!==undefined)v[key]=p[key];
  if(p.verticalLength===undefined||v.linkedLengths)v.verticalLength=v.length;
  // Earlier diagonal presets never used the top-arm flag; preserve their appearance.
@@ -25,6 +25,14 @@ function normalizeParams(p){
  if(v.style==='vertical'&&!v.top&&!v.bottom)v.dot=true;
  return v;
 }
+function normalizeParams(p){
+ const v=normalizeGeometry(p);if(p?.paint&&validCustomPaint(p.paint,v))v.paint=normalizeCustomPaint(p.paint,v);return v;
+}
+function updateGeometry(change){
+ const before=customParams,after=normalizeGeometry({...before,...change});const overlay=remapCustomPaint(before,after);
+ customParams=overlay?{...after,paint:overlay}:after;
+ paintHistory=[];paintCursor=null;paintDrag=null;render();
+}
 function validParams(p){
  if(!p||!STYLE_DEFS.some(([id])=>id===p.style)||typeof p.dot!=='boolean'||typeof p.top!=='boolean')return false;
  const check=(key,v)=>Number.isInteger(v)&&v>=CUSTOM_LIMITS[key][0]&&v<=CUSTOM_LIMITS[key][1];
@@ -35,12 +43,13 @@ function validParams(p){
  if(p.dotColor!==undefined&&p.dotColor!==null&&(typeof p.dotColor!=='string'||!/^#[0-9a-f]{6}$/i.test(p.dotColor)))return false;
  if(p.multicolor!==undefined&&typeof p.multicolor!=='boolean')return false;
  for(const key of COLOR_REGIONS){const value=p[key+'Color'];if(p.multicolor&&(typeof value!=='string'||!/^#[0-9a-f]{6}$/i.test(value)))return false;if(!p.multicolor&&value!==undefined&&value!==null)return false;}
+ if(p.paint!==undefined&&p.paint!==null&&!validCustomPaint(p.paint,normalizeGeometry(p)))return false;
  return true;
 }
 function customDescription(p){p=normalizeParams(p);return p.style==='cross'&&!p.top&&p.left&&p.right&&p.bottom?'T cross':STYLE_DEFS.find(([id])=>id===p.style)?.[1]||'Cross';}
-function assignmentLabel(shape,p){return shape===CUSTOM_INDEX?'Custom '+customDescription(p):names[shape]+(p?.kind==='paint'?' (painted)':'');}
+function assignmentLabel(shape,p){return shape===CUSTOM_INDEX?'Custom '+customDescription(p)+(p?.paint?' (painted)':''):names[shape]+(p?.kind==='paint'?' (painted)':'');}
 function currentAssignment(){return k===CUSTOM_INDEX?[k,c,normalizeParams(customParams)]:presetPaint?[k,c,normalizePaint(k,presetPaint)]:[k,c];}
-function sameAssignment(a,b){if(!a||!b||a[0]!==b[0]||a[1]!==b[1])return false;if(a[0]!==CUSTOM_INDEX)return JSON.stringify(normalizePaint(a[0],a[2]))===JSON.stringify(normalizePaint(b[0],b[2]));const x=normalizeParams(a[2]),y=normalizeParams(b[2]);return Object.keys(CUSTOM_DEFAULT).every(key=>x[key]===y[key]);}
+function sameAssignment(a,b){if(!a||!b||a[0]!==b[0]||a[1]!==b[1])return false;if(a[0]!==CUSTOM_INDEX)return JSON.stringify(normalizePaint(a[0],a[2]))===JSON.stringify(normalizePaint(b[0],b[2]));const x=normalizeParams(a[2]),y=normalizeParams(b[2]);return Object.keys(CUSTOM_DEFAULT).every(key=>x[key]===y[key])&&JSON.stringify(x.paint||null)===JSON.stringify(y.paint||null);}
 // Region numbering follows the unrotated geometry, so colors rotate with the shape.
 const QUADRANT_STYLES=new Set(['diagonal','ring','segmented_ring','corners','doublechevron']);
 function colorRegion(style,u,w){
@@ -51,7 +60,7 @@ function colorRegion(style,u,w){
 }
 const pixelCache=new Map();
 function customPixels(params){
- const p=normalizeParams(params),key=JSON.stringify(p);
+ const p=normalizeGeometry(params),key=JSON.stringify(p);
  if(pixelCache.has(key))return pixelCache.get(key);
  // A larger working raster guarantees a transparent margin even for rotated corner designs.
  const n=96,mid=n/2,t=p.thickness,g=p.gap,l=p.length,v=p.verticalLength,ink=new Uint8Array(n*n);
@@ -120,8 +129,8 @@ function customPalette(color,p){const main=palette[color]||color;return [colorBy
 function paintCustom(el,color,p){
  p=normalizeParams(p);const {size,pixels}=customPixels(p);el.width=el.height=size;
  const ctx=el.getContext('2d'),image=ctx.createImageData(size,size),colors=customPalette(color,p);
- for(let i=0;i<pixels.length;i++)if(pixels[i]!==255){
-  image.data.set([...colors[pixels[i]],255],i*4);
+ let j=0;for(let i=0;i<pixels.length;i++)if(pixels[i]!==255){
+  const override=p.paint?.ink[j++];image.data.set([...(override?colorBytes(p.paint.colors[override-1]):colors[pixels[i]]),255],i*4);
  }
  ctx.putImageData(image,0,0);
 }
@@ -135,7 +144,9 @@ function encodeCustomSprite(color,p){
  // index 1 the outline, index 2 the optional independent dot; 255 is transparent.
  bytes.set([...mainRgb,...outlineRgb,...dotRgb,...regionRgb.flat()],42);
  bytes.set([77,77,77],807);view.setInt32(810,0,true);view.setInt32(814,-size/2,true);view.setInt32(818,size/2,true);view.setInt32(822,size,true);view.setInt32(826,size,true);
- bytes.set(pixels.map(index=>index===0?1:index===1?0:index),830);
+ let j=0;
+ if(p.paint)p.paint.colors.forEach((hex,i)=>bytes.set(colorBytes(hex),42+3*(7+i)));
+ bytes.set(pixels.map(index=>{if(index===255)return 255;const override=p.paint?.ink[j++];return override?6+override:index===0?1:index===1?0:index;}),830);
  return {bytes,size};
 }
 function legacyCompatible(p){return !p.multicolor&&STYLE_DEFS.slice(0,4).some(([id])=>id===p.style)&&p.linkedLengths&&p.left&&p.right&&p.bottom&&(p.style!=='diagonal'||p.top)&&p.rotation===0&&p.outlineColor==='#000000'&&p.dotColor===null&&p.angle===CUSTOM_DEFAULT.angle&&p.segmentGap===CUSTOM_DEFAULT.segmentGap;}
@@ -144,24 +155,26 @@ function encodeShare(assignment){
  const data=[shape,presetColor<0?255:presetColor,...rgb];let version='TFC1-';
  if(shape===CUSTOM_INDEX){
   const p=normalizeParams(params),style=STYLE_DEFS.findIndex(([id])=>id===p.style);
-  if(legacyCompatible(p))data.push(style,p.length,p.thickness,p.gap,p.dotSize,(p.dot?1:0)|(p.top?2:0)|(p.outline<<2));
+  if(!p.paint&&legacyCompatible(p))data.push(style,p.length,p.thickness,p.gap,p.dotSize,(p.dot?1:0)|(p.top?2:0)|(p.outline<<2));
   else{
-   version=p.multicolor?'TFC3-':'TFC2-';const flags=(p.dot?1:0)|(p.top?2:0)|(p.right?4:0)|(p.bottom?8:0)|(p.left?16:0)|(p.linkedLengths?32:0)|(p.dotColor!==null?64:0);
+   version=p.paint?'TFC5-':p.multicolor?'TFC3-':'TFC2-';const flags=(p.paint&&p.multicolor?128:0)|(p.dot?1:0)|(p.top?2:0)|(p.right?4:0)|(p.bottom?8:0)|(p.left?16:0)|(p.linkedLengths?32:0)|(p.dotColor!==null?64:0);
    data.push(style,p.length,p.thickness,p.gap,p.dotSize,flags,p.outline,p.verticalLength,p.rotation&255,p.rotation>>8,p.angle,p.segmentGap,...colorBytes(p.outlineColor),...colorBytes(p.dotColor||'#000000'));
-   if(p.multicolor)for(const region of COLOR_REGIONS)data.push(...colorBytes(p[region+'Color']));
+   if(p.multicolor||p.paint)for(const region of COLOR_REGIONS)data.push(...colorBytes(p[region+'Color']||'#000000'));
+   if(p.paint){const n=p.paint.ink.length;data.push(n&255,n>>8,...overlayBytes(p.paint));}
   }
  }else if(validPaint(shape,params)){version='TFC4-';data.push(...paintBytes(shape,params));}
  return version+btoa(String.fromCharCode(...data)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decodeShare(code){
- const value=code.trim();if(!/^TFC[1234]-[A-Za-z0-9_-]{1,700}$/.test(value))throw Error('Enter a valid EZ Crosshairs TFC share code.');
+ const value=code.trim();if(!/^TFC[12345]-[A-Za-z0-9_-]{1,2195}$/.test(value))throw Error('Enter a valid EZ Crosshairs TFC share code.');
  let a;try{
   const raw=atob(value.slice(5).replace(/-/g,'+').replace(/_/g,'/'));
   // Accept early EZ builder JSON codes as well as the compact share format.
   if(raw[0]==='['&&value.startsWith('TFC1-'))a=JSON.parse(raw);
   else{
    const b=Array.from(raw,s=>s.charCodeAt(0)),[shape,ci,r,g,blue]=b;
-   const painted=value.startsWith('TFC4-'),multicolor=value.startsWith('TFC3-'),extended=multicolor||value.startsWith('TFC2-');if(!painted&&(extended?(shape!==CUSTOM_INDEX||b.length!==(multicolor?35:23)):b.length!==(shape===CUSTOM_INDEX?11:5)))throw Error();
+   const painted=value.startsWith('TFC4-'),customPainted=value.startsWith('TFC5-'),multicolor=value.startsWith('TFC3-')||(customPainted&&!!(b[10]&128)),extended=customPainted||multicolor||value.startsWith('TFC2-');
+   if(customPainted?(shape!==CUSTOM_INDEX||b.length<42||(!multicolor&&b.slice(23,35).some(Boolean))):!painted&&(extended?(shape!==CUSTOM_INDEX||b.length!==(multicolor?35:23)):b.length!==(shape===CUSTOM_INDEX?11:5)))throw Error();
    const toHex=bytes=>'#'+bytes.map(n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
    const hex=toHex([r,g,blue]),color=ci===255?hex:Object.keys(palette)[ci];
    if(!color||(ci!==255&&palette[color].toUpperCase()!==hex))throw Error();
@@ -170,8 +183,9 @@ function decodeShare(code){
    else if(shape===CUSTOM_INDEX){
     const [style,length,thickness,gap,dotSize,flags]=b.slice(5);
     if(extended){
-     const [outline,verticalLength,rotLo,rotHi,angle,segmentGap]=b.slice(11,17);if(flags>127||style>=STYLE_DEFS.length||(!(flags&64)&&b.slice(20,23).some(Boolean))||((flags&32)&&verticalLength!==length))throw Error();
+     const [outline,verticalLength,rotLo,rotHi,angle,segmentGap]=b.slice(11,17);if((!customPainted&&flags>127)||style>=STYLE_DEFS.length||(!(flags&64)&&b.slice(20,23).some(Boolean))||((flags&32)&&verticalLength!==length))throw Error();
      a.push({style:STYLE_DEFS[style][0],length,thickness,gap,dotSize,dot:!!(flags&1),top:!!(flags&2),right:!!(flags&4),bottom:!!(flags&8),left:!!(flags&16),linkedLengths:!!(flags&32),outline,verticalLength,rotation:rotLo+256*rotHi,angle,segmentGap,outlineColor:toHex(b.slice(17,20)),dotColor:flags&64?toHex(b.slice(20,23)):null,...(multicolor?{multicolor:true,...Object.fromEntries(COLOR_REGIONS.map((region,i)=>[region+'Color',toHex(b.slice(23+i*3,26+i*3))]))}:{})});
+     if(customPainted){const n=b[35]+256*b[36];if(n>3072||n!==customInkCount(a[2]))throw Error();a[2].paint=decodeOverlay(b,37,n);}
     }else{if(flags>11||style>3)throw Error();a.push({style:STYLE_DEFS[style][0],length,thickness,gap,dotSize,dot:!!(flags&1),top:!!(flags&2),outline:flags>>2});}
    }
   }
@@ -183,7 +197,7 @@ function decodeShare(code){
 }
 function setShareStatus(message,error=false){$('shareStatus').textContent=message;$('shareStatus').classList.toggle('error',error);}
 function applyAssignment(a){
- [k,c]=a;resetPaintState(k!==CUSTOM_INDEX?a[2]:null);customParams=k===CUSTOM_INDEX?normalizeParams(a[2]):{...CUSTOM_DEFAULT};editorMode=k===CUSTOM_INDEX?'builder':'presets';render();
+ [k,c]=a;resetPaintState(a[2]);customParams=k===CUSTOM_INDEX?normalizeParams(a[2]):{...CUSTOM_DEFAULT};editorMode=k===CUSTOM_INDEX?'builder':'presets';render();
 }
 function setEditorMode(mode){
  editorMode=mode;
@@ -195,7 +209,7 @@ function setEditorMode(mode){
 function openBuilder(){
  if(k!==CUSTOM_INDEX){
   const p=customDrafts[active];customParams=p?normalizeParams(p):{...CUSTOM_DEFAULT,style:PRESET_STYLES[k]||'cross'};
-  resetPaintState();k=CUSTOM_INDEX;
+  k=CUSTOM_INDEX;resetPaintState(customParams);
  }
  editorMode='builder';render();
 }
@@ -220,15 +234,6 @@ function syncBuilder(){
   $('armControl-'+a).hidden=(!arms)||(style==='horizontal'&&['top','bottom'].includes(a))||(style==='vertical'&&['left','right'].includes(a));
  }
  $('check-dotMatch').checked=customParams.dotColor===null;$('dotColor').value=customParams.dotColor||(palette[c]||c);$('dotColor').disabled=!hasDot||customParams.dotColor===null;
- $('check-multicolor').checked=customParams.multicolor;
- $('check-multicolor').disabled=dotOnly&&!customParams.multicolor;
- $('multicolorFields').hidden=!customParams.multicolor||dotOnly;
- const regionLabels=QUADRANT_STYLES.has(style)?['Upper-left','Upper-right','Lower-right','Lower-left']:['Top','Right','Bottom','Left'];
- for(const [i,region] of COLOR_REGIONS.entries()){
-  $(region+'Color').value=customParams[region+'Color']||(palette[c]||c);
-  $('colorLabel-'+region).textContent=regionLabels[i];
-  $('colorControl-'+region).hidden=((style==='horizontal'||style==='chevron')&&['top','bottom'].includes(region))||(style==='vertical'&&['left','right'].includes(region))||(arms&&!customParams[region]);
- }
  $('dotColorControl').hidden=!hasDot;$('outlineColor').value=customParams.outlineColor;$('outlineColor').disabled=customParams.outline===0;
  for(const key of Object.keys(CUSTOM_LIMITS)){
   const hidden=(dotOnly&&['length','thickness','gap','rotation'].includes(key))||
@@ -248,7 +253,7 @@ const RANDOM_PALETTES=[
 const randomChoice=values=>values[Math.floor(Math.random()*values.length)];
 const randomInt=(min,max)=>min+Math.floor(Math.random()*(max-min+1));
 function randomizeBuilder(){
- const multi=customParams.multicolor;
+ const multi=Math.random()<.35;
  // Compact gameplay-friendly designs, not unrestricted extremes.
  const style=randomChoice(STYLE_DEFS.map(([id])=>id).filter(id=>!multi||id!=='dot'));
  const [primary,secondary]=randomChoice(RANDOM_PALETTES);
@@ -261,28 +266,26 @@ function randomizeBuilder(){
   COLOR_REGIONS.forEach((region,i)=>p[region+'Color']=colors[i]);
  }
  c=Object.keys(palette).find(name=>palette[name].toUpperCase()===primary)||primary;
- customParams=normalizeParams(p);render();
+ customParams=normalizeParams(p);resetPaintState();render();
+}
+function randomizePreset(){
+ const previous=k,shape=randomChoice(presetIds.filter(id=>id!==previous)),primary=randomChoice(RANDOM_PALETTES)[0];
+ c=Object.keys(palette).find(name=>palette[name].toUpperCase()===primary)||primary;k=shape;resetPaintState();editorMode='presets';render();
 }
 function initBuilder(){
- $('presetsTab').onclick=()=>setEditorMode('presets');$('builderTab').onclick=openBuilder;
+ $('presetsTab').onclick=()=>{setEditorMode('presets');syncPaint();};$('builderTab').onclick=openBuilder;
  $('builderStyle').replaceChildren(...STYLE_DEFS.map(([value,name])=>new Option(name,value)));
- $('builderStyle').onchange=e=>{customParams={...customParams,style:e.target.value};render();};
+ $('builderStyle').onchange=e=>{updateGeometry({style:e.target.value});};
  for(const [key,[min,max]] of Object.entries(CUSTOM_LIMITS)){
-  const update=e=>{if(e.target.value==='')return;customParams={...customParams,[key]:Math.max(min,Math.min(max,Math.round(Number(e.target.value))))};render();};
+  const update=e=>{if(e.target.value==='')return;updateGeometry({[key]:Math.max(min,Math.min(max,Math.round(Number(e.target.value))))});};
   $('range-'+key).oninput=update;$('number-'+key).onchange=update;
  }
- for(const key of ['dot','top','right','bottom','left','linkedLengths'])$('check-'+key).onchange=e=>{customParams={...customParams,[key]:e.target.checked};render();};
+ for(const key of ['dot','top','right','bottom','left','linkedLengths'])$('check-'+key).onchange=e=>{updateGeometry({[key]:e.target.checked});};
  $('check-dotMatch').onchange=e=>{customParams={...customParams,dotColor:e.target.checked?null:(palette[c]||c).toUpperCase()};render();};
  $('outlineColor').oninput=e=>{customParams={...customParams,outlineColor:e.target.value.toUpperCase()};render();};
  $('dotColor').oninput=e=>{customParams={...customParams,dotColor:e.target.value.toUpperCase()};render();};
- $('check-multicolor').onchange=e=>{
-  const main=(palette[c]||c).toUpperCase(),alt=main==='#FF00FF'?'#00FFFF':'#FF00FF';
-  customParams={...customParams,multicolor:e.target.checked,topColor:main,rightColor:alt,bottomColor:main,leftColor:alt};
-  render();
- };
- for(const region of COLOR_REGIONS)$(region+'Color').oninput=e=>{customParams={...customParams,[region+'Color']:e.target.value.toUpperCase()};render();};
- $('randomizeBuilder').onclick=randomizeBuilder;
- $('resetBuilder').onclick=()=>{customParams={...CUSTOM_DEFAULT};render();};
+ $('randomizeBuilder').onclick=randomizeBuilder;$('randomizePreset').onclick=randomizePreset;
+ $('resetBuilder').onclick=()=>{customParams={...CUSTOM_DEFAULT};resetPaintState();render();};
  $('applyCode').onclick=()=>{try{applyAssignment(decodeShare($('shareCode').value));setShareStatus('Applied to '+weapons[active].label+'.');}catch(e){setShareStatus(e.message,true);}};
  $('shareCode').onkeydown=e=>{if(e.key==='Enter')$('applyCode').click();};
  $('copyCode').onclick=async()=>{

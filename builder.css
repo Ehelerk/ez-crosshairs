@@ -78,3 +78,6 @@
 .paint-tools{display:flex;gap:7px;flex-wrap:wrap}.paint-tools button[aria-pressed=true]{background:#1b343b;color:#8ef8fc;border-color:#365e65}
 .paint-controls p{font-size:13px;color:#a9b4c2;line-height:1.5}#paintStatus{font-size:12px;color:#ffb390;min-height:18px}
 @media(max-width:720px){.paint-layout{grid-template-columns:1fr}.paint-panel{scroll-margin-top:0}}
+
+#randomizePreset,#paintToggleBuilder{color:#92f6fa;background:#1b343b;border-color:#365e65}#randomizePreset:hover,#paintToggleBuilder:hover{background:#24484c;border-color:#63e7ed}
+#paintMountBuilder:not(:empty):has(.paint-panel:not([hidden])){margin-bottom:16px}
