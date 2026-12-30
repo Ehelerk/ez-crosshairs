@@ -52,3 +52,7 @@
 .builder-color .compact-toggle{grid-column:1/-1;justify-self:start}
 .center-toggle{grid-column:1/-1;border:0;padding:3px 0 0}
 @media(max-width:580px){.builder-subhead{align-items:flex-start;gap:7px}.builder-color{grid-template-columns:1fr 52px}.arm-grid{gap:11px 14px}}
+
+/* Historical preset groups */
+#designs .divider{grid-column:1/-1;margin:12px 0 4px;display:flex;align-items:center;gap:12px;color:var(--a);font-weight:700;text-align:left}
+#designs .divider:after{content:"";height:1px;background:#303742;flex:1}

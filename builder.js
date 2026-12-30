@@ -161,7 +161,7 @@ function decodeShare(code){
    }
   }
  }catch{throw Error('Invalid TFC share code.');}
- if(!Array.isArray(a)||!Number.isInteger(a[0])||a[0]<0||a[0]>CUSTOM_INDEX||!(Object.hasOwn(palette,a[1])||isHex(a[1])))throw Error('Unsupported crosshair or color.');
+ if(!Array.isArray(a)||!Number.isInteger(a[0])||(a[0]!==CUSTOM_INDEX&&!validPreset(a[0]))||!(Object.hasOwn(palette,a[1])||isHex(a[1])))throw Error('Unsupported crosshair or color.');
  if(a[0]===CUSTOM_INDEX){if(a.length!==3||!validParams(a[2]))throw Error('Invalid custom crosshair settings.');}
  else if(a.length!==2)throw Error('Invalid preset code.');
  return cloneAssignment(a);
