@@ -257,7 +257,9 @@ function randomizeBuilder(){
  // Compact gameplay-friendly designs, not unrestricted extremes.
  const style=randomChoice(STYLE_DEFS.map(([id])=>id).filter(id=>!multi||id!=='dot'));
  const [primary,secondary]=randomChoice(RANDOM_PALETTES);
- const p={...CUSTOM_DEFAULT,style,length:randomInt(3,7),thickness:randomInt(1,2),gap:randomInt(1,4),dot:Math.random()<.5,dotSize:randomInt(1,2),outline:Math.random()<.85?1:0,multicolor:multi};
+ const p={...CUSTOM_DEFAULT,style,length:randomInt(3,7),thickness:randomInt(1,2),gap:randomInt(1,4),dot:Math.random()<.5,dotSize:2,outline:Math.random()<.85?1:0,multicolor:multi};
+ // Even widths straddle the exact center of an even GoldSrc sprite.
+ if(p.dot||style==='dot')p.thickness=2;
  if(style==='cross'&&Math.random()<.2)p.top=false;
  if(style==='chevron'||style==='doublechevron')p.angle=randomChoice([60,75,90,105,120]);
  if(style==='segmented_ring')p.segmentGap=randomChoice([12,18,24,30]);
@@ -268,8 +270,11 @@ function randomizeBuilder(){
  c=Object.keys(palette).find(name=>palette[name].toUpperCase()===primary)||primary;
  customParams=normalizeParams(p);resetPaintState();render();
 }
+// The original dot-bearing sprites were authored on an odd-width center inside an even raster.
+// Keep their hand-picked presets and TFC1 codes intact, but skip them when randomizing.
+const OFFSET_DOT_PRESETS=new Set([1,5,8,11,12,13,18,19,22,24,28,31,34,35,36,40,41,44]);
 function randomizePreset(){
- const previous=k,shape=randomChoice(presetIds.filter(id=>id!==previous)),primary=randomChoice(RANDOM_PALETTES)[0];
+ const previous=k,shape=randomChoice(presetIds.filter(id=>id!==previous&&!OFFSET_DOT_PRESETS.has(id))),primary=randomChoice(RANDOM_PALETTES)[0];
  c=Object.keys(palette).find(name=>palette[name].toUpperCase()===primary)||primary;k=shape;resetPaintState();editorMode='presets';render();
 }
 function initBuilder(){
